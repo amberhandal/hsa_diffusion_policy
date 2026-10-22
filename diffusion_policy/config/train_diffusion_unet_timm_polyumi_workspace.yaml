@@ -170,6 +170,12 @@ training:
   # in epochs
   rollout_every: 10
   checkpoint_every: 10
+  # Early stopping on val_loss (off when null): stop once val_loss has not improved for this many
+  # validations, but never before early_stop_min_epochs. The best-val model is saved as
+  # checkpoints/best_val.ckpt whenever val_loss improves. val_loss is a loose proxy for task success
+  # (see the note in the workspace), so choose the policy by rollouts among the checkpoints kept.
+  early_stop_patience: null
+  early_stop_min_epochs: 0
   val_every: 1
   sample_every: 5
   # steps per epoch

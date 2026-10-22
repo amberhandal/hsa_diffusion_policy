@@ -133,6 +133,10 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
             self.ema_model.set_normalizer(normalizer)
 
         # configure lr scheduler
+        # A checkpoint saved without resume=True has no optimizer state, so the param groups lack the
+        # 'initial_lr' that LambdaLR needs to start at last_epoch > -1.
+        for group in self.optimizer.param_groups:
+            group.setdefault('initial_lr', group['lr'])
         lr_scheduler = get_scheduler(
             cfg.training.lr_scheduler,
             optimizer=self.optimizer,
@@ -207,7 +211,14 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
         # training loop
         log_path = os.path.join(self.output_dir, 'logs.json.txt')
         with JsonLogger(log_path) as json_logger:
+            patience = OmegaConf.select(cfg, 'training.early_stop_patience', default=None)
+            min_epochs = OmegaConf.select(cfg, 'training.early_stop_min_epochs', default=0) or 0
+            best_val, best_epoch, stop_training = float('inf'), None, False
             for local_epoch_idx in range(cfg.training.num_epochs):
+                # num_epochs is the total, so a resumed run ends where an uninterrupted one would
+                # (the lr schedule above spans num_epochs).
+                if self.epoch >= cfg.training.num_epochs:
+                    break
                 self.model.train()
 
                 step_log = dict()
@@ -324,6 +335,19 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
                             val_loss = torch.mean(torch.tensor(val_losses)).item()
                             # log epoch average validation loss
                             step_log['val_loss'] = val_loss
+                            if val_loss < best_val:
+                                best_val, best_epoch = val_loss, self.epoch
+                                if patience is not None:
+                                    model_ddp = self.model
+                                    self.model = accelerator.unwrap_model(self.model)
+                                    self.save_checkpoint(path=self.get_checkpoint_path(tag='best_val'))
+                                    self.model = model_ddp
+                            step_log['best_val_loss'] = best_val
+                            if (patience is not None and self.epoch >= min_epochs
+                                    and self.epoch - best_epoch >= patience):
+                                print(f'early stop: val_loss has not improved for {self.epoch - best_epoch} '
+                                      f'epochs (best {best_val:.4f} at epoch {best_epoch})')
+                                stop_training = True
                 
                 def log_action_mse(step_log, category, pred_action, gt_action):
                     B, T, D = pred_action.shape
@@ -397,6 +421,14 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
                 json_logger.log(step_log)
                 self.global_step += 1
                 self.epoch += 1
+                if stop_training:
+                    # Keep the stopping epoch too, so the run always ends with latest.ckpt.
+                    if accelerator.is_main_process:
+                        model_ddp = self.model
+                        self.model = accelerator.unwrap_model(self.model)
+                        self.save_checkpoint()
+                        self.model = model_ddp
+                    break
 
         accelerator.end_training()
 
