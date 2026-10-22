@@ -298,6 +298,11 @@ class UmiDataset(BaseDataset):
             elif key.endswith('ext_wrench'):
                 # Force and torque, per channel min/max to [-1, 1] like the positions.
                 this_normalizer = get_range_normalizer_from_stat(stat)
+            elif key.startswith('robot0_wrist_') or key.startswith('robot0_plate_'):
+                # HSA wrist telemetry and the plate displacement (hsa_ros2 recorder keys): per channel
+                # min/max. robot0_plate_rot_axis_angle took the identity branch above (a small rotation
+                # vector is already O(1)); robot0_plate_visible is a 0/1 flag, which range maps to [-1, 1].
+                this_normalizer = get_range_normalizer_from_stat(stat)
             elif key in self.audio_keys:
                 # Identity, not range. A waveform's 536 columns are successive time offsets, not
                 # semantic channels, so per-column min/max scaling would apply 536 unrelated gains
