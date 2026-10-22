@@ -198,3 +198,16 @@ def test_rel_abs_translation_equivariance():
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-q']))
+
+
+def test_ext_wrench_rides_through_unscaled():
+    """The force channel reaches the policy as sent ([1, To, 6] float32); the checkpoint's normalizer scales it."""
+    import numpy as np
+    from serve_obs import wire_to_obs_dict
+
+    agent_pos = np.tile([0.5, 0.0, 0.3, 0.0, 0.0, 0.0, 1.0, 0.0], (2, 1))
+    wrench = np.array([[1.0, -2.0, 3.0, 0.1, 0.2, -0.3], [4.0, 5.0, -6.0, 0.4, 0.5, 0.6]])
+    obs = wire_to_obs_dict(None, agent_pos, ext_wrench=wrench)
+    assert obs['robot0_ext_wrench'].shape == (1, 2, 6) and obs['robot0_ext_wrench'].dtype == np.float32
+    assert np.allclose(obs['robot0_ext_wrench'][0], wrench)
+    assert 'robot0_ext_wrench' not in wire_to_obs_dict(None, agent_pos), 'absent unless sent'

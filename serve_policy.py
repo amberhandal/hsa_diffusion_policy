@@ -219,6 +219,16 @@ class UmiPolicyBackend:
             else:
                 mic_0 = obs[key]
 
+        ext_wrench = None
+        if 'robot0_ext_wrench' in self._wanted_keys:
+            if 'robot0_ext_wrench' not in obs:
+                raise KeyError(
+                    f'checkpoint {self._ckpt_path} was trained with force (robot0_ext_wrench) but the '
+                    f'observation does not carry it; start the client with send_wrench on. '
+                    f'Wire keys present: {obs.names()}'
+                )
+            ext_wrench = obs['robot0_ext_wrench']
+
         start6 = self._demo_start_pose6
         if start6 is None:
             logger.warning(
@@ -227,7 +237,8 @@ class UmiPolicyBackend:
             )
 
         obs_np = wire_to_obs_dict(
-            image_arr, agent_pos, demo_start_pose6=start6, finger_rgb=finger_rgb, mic_0=mic_0
+            image_arr, agent_pos, demo_start_pose6=start6, finger_rgb=finger_rgb, mic_0=mic_0,
+            ext_wrench=ext_wrench,
         )
         # Keep only what this checkpoint was trained on. wire_to_obs_dict always builds the full
         # visuomotor set (poses, rot6d, wrt_start, gripper) because the wire carries agent_pos

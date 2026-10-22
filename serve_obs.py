@@ -51,6 +51,7 @@ def wire_to_obs_dict(
     demo_start_pose6: np.ndarray | None = None,
     finger_rgb: np.ndarray | None = None,
     mic_0: np.ndarray | None = None,
+    ext_wrench: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """
     Translate one wire observation into the UMI policy's obs dict (batched ``[1, To, ...]``).
@@ -132,6 +133,9 @@ def wire_to_obs_dict(
         obs['finger_rgb'] = np.moveaxis(finger, -1, 1)  # [To, 3, H, W]
     if mic_0 is not None:
         obs['mic_0'] = np.asarray(mic_0, dtype=np.float32)  # [rows, samples]
+    # Raw force/torque, as stored: the checkpoint's own normalizer scales it, as it did in training.
+    if ext_wrench is not None:
+        obs['robot0_ext_wrench'] = np.asarray(ext_wrench, dtype=np.float32)  # [To, 6]
     # Add the batch dim and cast to the float32 the policy expects.
     return {k: v[None].astype(np.float32) for k, v in obs.items()}
 

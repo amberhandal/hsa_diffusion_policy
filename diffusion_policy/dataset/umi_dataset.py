@@ -295,6 +295,9 @@ class UmiDataset(BaseDataset):
                 this_normalizer = get_identity_normalizer_from_stat(stat)
             elif key.endswith('gripper_width'):
                 this_normalizer = get_range_normalizer_from_stat(stat)
+            elif key.endswith('ext_wrench'):
+                # Force and torque, per channel min/max to [-1, 1] like the positions.
+                this_normalizer = get_range_normalizer_from_stat(stat)
             elif key in self.audio_keys:
                 # Identity, not range. A waveform's 536 columns are successive time offsets, not
                 # semantic channels, so per-column min/max scaling would apply 536 unrelated gains
