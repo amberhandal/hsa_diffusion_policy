@@ -120,11 +120,20 @@ def _load_policy(ckpt_path: str):
     return policy, device, gripper_repr
 
 
+#: Obs keys wire_to_obs_dict derives from agent_pos, never read from the wire by name.
+BUILT_FROM_AGENT_POS = {
+    'robot0_eef_pos', 'robot0_eef_rot_axis_angle', 'robot0_eef_rot_axis_angle_wrt_start',
+    'robot0_gripper_width', 'robot0_demo_start_pose', 'robot0_demo_end_pose',
+}
+#: Optional channels predict() handles by name above the generic path.
+NAMED_CHANNELS = {'camera0_rgb', 'finger_rgb', 'mic_0', 'robot0_ext_wrench'}
+
+
 class UmiPolicyBackend:
     """Runs a trained UMI diffusion policy behind ``polyumi_inference``'s app."""
 
     def __init__(self, policy, device: str, ckpt_path: str, wanted_keys: set | None = None,
-                 gripper_repr: str = 'abs') -> None:
+                 gripper_repr: str = 'abs', rgb_keys: set | None = None) -> None:
         self._policy = policy
         self._gripper_repr = gripper_repr
         self._device = device
@@ -132,6 +141,9 @@ class UmiPolicyBackend:
         # Obs keys the checkpoint's own shape_meta declares; drives which optional channels
         # predict() pulls off the wire. Empty means "visuomotor only", the pre-tactile behaviour.
         self._wanted_keys = set(wanted_keys or ())
+        # Which of those are images (channel-moved and /255 like camera0_rgb); the rest of the
+        # keys predict() does not know by name are low-dim columns passed through as float32.
+        self._rgb_keys = set(rgb_keys or ())
         # Episode-start pose (6-vec pos+rotvec), set via POST /reset. None -> current-pose fallback.
         self._demo_start_pose6 = None
 
@@ -169,7 +181,7 @@ class UmiPolicyBackend:
             wanted = set(getattr(encoder, 'shape_meta', {}).get('obs', {}))
         logger.info('loaded policy from %s on %s', ckpt_path, device)
         logger.info('checkpoint obs keys: %s', sorted(wanted))
-        return cls(policy, device, ckpt_path, wanted, gripper_repr)
+        return cls(policy, device, ckpt_path, wanted, gripper_repr, set(getattr(encoder, 'rgb_keys', ())))
 
     def reset(self, agent_pos: np.ndarray) -> None:
         """Cache the episode-start EEF pose. Called once at the start of each rollout."""
@@ -229,6 +241,19 @@ class UmiPolicyBackend:
                 )
             ext_wrench = obs['robot0_ext_wrench']
 
+        # Everything else the checkpoint wants comes off the wire under its own name: the HSA
+        # wrist's camera1_rgb (an image) and its robot0_wrist_* / robot0_plate_* columns. The
+        # visuomotor keys are built from agent_pos, so they are never looked for on the wire.
+        extra_rgb, extra_low_dim = {}, {}
+        for key in sorted(self._wanted_keys - BUILT_FROM_AGENT_POS - NAMED_CHANNELS):
+            if key not in obs:
+                raise KeyError(
+                    f'checkpoint {self._ckpt_path} was trained with {key!r} but the observation does '
+                    f'not carry it; start the client with send_wrist / send_plate / send_camera1 on '
+                    f'as the key needs. Wire keys present: {obs.names()}'
+                )
+            (extra_rgb if key in self._rgb_keys else extra_low_dim)[key] = obs[key]
+
         start6 = self._demo_start_pose6
         if start6 is None:
             logger.warning(
@@ -238,7 +263,7 @@ class UmiPolicyBackend:
 
         obs_np = wire_to_obs_dict(
             image_arr, agent_pos, demo_start_pose6=start6, finger_rgb=finger_rgb, mic_0=mic_0,
-            ext_wrench=ext_wrench,
+            ext_wrench=ext_wrench, extra_rgb=extra_rgb, extra_low_dim=extra_low_dim,
         )
         # Keep only what this checkpoint was trained on. wire_to_obs_dict always builds the full
         # visuomotor set (poses, rot6d, wrt_start, gripper) because the wire carries agent_pos

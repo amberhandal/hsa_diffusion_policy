@@ -211,3 +211,18 @@ def test_ext_wrench_rides_through_unscaled():
     assert obs['robot0_ext_wrench'].shape == (1, 2, 6) and obs['robot0_ext_wrench'].dtype == np.float32
     assert np.allclose(obs['robot0_ext_wrench'][0], wrench)
     assert 'robot0_ext_wrench' not in wire_to_obs_dict(None, agent_pos), 'absent unless sent'
+
+
+def test_extra_rgb_and_low_dim_channels_ride_through_by_name():
+    """A second camera is treated like camera0_rgb; wrist and plate columns pass through as float32."""
+    rng = np.random.default_rng(3)
+    agent_pos = _sample_agent_pos(rng)
+    cam1 = rng.integers(0, 256, size=(TO, H, W, 3), dtype=np.uint8)
+    wrist = {'robot0_wrist_iq': rng.normal(size=(TO, 6)), 'robot0_plate_visible': np.ones((TO, 1))}
+    obs = wire_to_obs_dict(None, agent_pos, extra_rgb={'camera1_rgb': cam1}, extra_low_dim=wrist)
+    assert obs['camera1_rgb'].shape == (1, TO, 3, H, W) and obs['camera1_rgb'].dtype == np.float32
+    assert np.allclose(obs['camera1_rgb'][0], np.moveaxis(cam1, -1, 1) / 255.0)
+    assert obs['robot0_wrist_iq'].shape == (1, TO, 6) and obs['robot0_wrist_iq'].dtype == np.float32
+    assert np.allclose(obs['robot0_wrist_iq'][0], wrist['robot0_wrist_iq'])
+    assert obs['robot0_plate_visible'].shape == (1, TO, 1)
+    assert 'camera1_rgb' not in wire_to_obs_dict(None, agent_pos), 'absent unless sent'

@@ -52,6 +52,8 @@ def wire_to_obs_dict(
     finger_rgb: np.ndarray | None = None,
     mic_0: np.ndarray | None = None,
     ext_wrench: np.ndarray | None = None,
+    extra_rgb: dict[str, np.ndarray] | None = None,
+    extra_low_dim: dict[str, np.ndarray] | None = None,
 ) -> dict[str, np.ndarray]:
     """
     Translate one wire observation into the UMI policy's obs dict (batched ``[1, To, ...]``).
@@ -71,6 +73,11 @@ def wire_to_obs_dict(
         mic_0: ``[rows, samples]`` raw contact-mic waveform. Its leading dim is audio ROWS
             (``audio_obs_horizon``), not ``To`` — the model's audio encoder consumes the window
             whole — so it is batched but never reshaped to the observation horizon.
+        extra_rgb: further ``[To, H, W, 3]`` image channels keyed by their shape_meta name
+            (``camera1_rgb``, the HSA wrist's baseplate camera), treated exactly as ``image``.
+        extra_low_dim: further ``[To, D]`` low-dim channels keyed by name (the HSA wrist's
+            ``robot0_wrist_*`` and ``robot0_plate_*`` columns), passed through as float32 like
+            ``ext_wrench``: the checkpoint's own normalizer scales them, as it did in training.
 
     Returns:
         dict of ``np.float32`` arrays keyed by the exact ``shape_meta`` obs names.
@@ -136,6 +143,12 @@ def wire_to_obs_dict(
     # Raw force/torque, as stored: the checkpoint's own normalizer scales it, as it did in training.
     if ext_wrench is not None:
         obs['robot0_ext_wrench'] = np.asarray(ext_wrench, dtype=np.float32)  # [To, 6]
+    for key, frames in (extra_rgb or {}).items():
+        arr = np.asarray(frames)
+        arr = arr.astype(np.float32) / 255.0 if np.issubdtype(arr.dtype, np.integer) else arr.astype(np.float32)
+        obs[key] = np.moveaxis(arr, -1, 1)  # [To, 3, H, W]
+    for key, values in (extra_low_dim or {}).items():
+        obs[key] = np.asarray(values, dtype=np.float32)  # [To, D]
     # Add the batch dim and cast to the float32 the policy expects.
     return {k: v[None].astype(np.float32) for k, v in obs.items()}
 
