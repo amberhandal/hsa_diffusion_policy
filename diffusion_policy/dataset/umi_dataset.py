@@ -59,8 +59,13 @@ class UmiDataset(BaseDataset):
         repeat_frame_prob: float=0.0,
         seed: int=42,
         val_ratio: float=0.0,
-        max_duration: Optional[float]=None
+        max_duration: Optional[float]=None,
+        switch_weight: float=0.0
     ):
+        # switch_weight: extra loss weight (1 + switch_weight) on samples whose action chunk contains a change of
+        # the last action column larger than 0.2 within the chunk (the wrist stiffness switch in the HSA-UMI sim door task). The
+        # switch is one short event per episode and otherwise a small share of the data. 0 leaves the loss as is.
+        self.switch_weight = float(switch_weight)
         self.pose_repr = pose_repr
         self.obs_pose_repr = self.pose_repr.get('obs_pose_repr', 'rel')
         self.action_pose_repr = self.pose_repr.get('action_pose_repr', 'rel')
@@ -450,4 +455,8 @@ class UmiDataset(BaseDataset):
             'obs': dict_apply(obs_dict, torch.from_numpy),
             'action': torch.from_numpy(data['action'].astype(np.float32))
         }
+        if self.switch_weight > 0:
+            last = data['action'][..., -1]  # the stiffness ramps ~0.1 per step; a chunk crossing a switch spans >= 0.2
+            switches = float(last.max() - last.min() > 0.2) if len(last) > 1 else 0.0
+            torch_data['loss_weight'] = torch.tensor(1.0 + self.switch_weight * switches, dtype=torch.float32)
         return torch_data

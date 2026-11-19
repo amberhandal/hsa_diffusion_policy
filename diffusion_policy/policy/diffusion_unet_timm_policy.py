@@ -222,7 +222,14 @@ class DiffusionUnetTimmPolicy(BaseImagePolicy):
         loss = F.mse_loss(pred, target, reduction='none')
         loss = loss.type(loss.dtype)
         loss = reduce(loss, 'b ... -> b (...)', 'mean')
-        loss = loss.mean()
+        if 'loss_weight' in batch:
+            # per-sample weights from the dataset (e.g. UmiDataset switch_weight), normalised so the loss scale stays
+            w = batch['loss_weight'].to(loss.dtype).reshape(-1)
+            if self.train_diffusion_n_samples != 1:
+                w = torch.repeat_interleave(w, repeats=self.train_diffusion_n_samples, dim=0)
+            loss = (loss.reshape(len(w), -1).mean(dim=1) * w).sum() / w.sum()
+        else:
+            loss = loss.mean()
 
         return loss
 

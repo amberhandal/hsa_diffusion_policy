@@ -1,0 +1,111 @@
+# v2 of hsa_umi_sim_door for the 400-demo set with soften-on-contact and recovery demos: action_horizon 8 and a
+# 5x loss weight on chunks that contain the stiffness switch; run with n_action_steps=4 on the command line.
+# HSA-UMI sim task: the KeyDoor demonstrations from robosuite_wrist (scripted expert, FR3 + HSA wrist + end-effector
+# camera), exported by robosuite_wrist/scripts/key_insertion/export_zarr.py into the recorder's layout, so this
+# differs from task/hsa_umi_force.yaml only in what it trains on and in the timing:
+#   - the export is already at 10 Hz (every other 20 Hz control step), so obs_down_sample_steps is 1
+#   - there is no sensor latency in the sim: the *_obs_latency values are 0 (and inert with dataset_frequeny 0)
+#   - the action's last column is the WRIST STIFFNESS z (0 fully contracted / stiff, 0.5 home, 1 extended / soft;
+#     the expert's demos use 0.5 and 1), in the slot the
+#     recorder gives the gripper: the sim key has no gripper, and the dataset code normalises the last action column
+#     by its range, which is what z needs. robot0_gripper_width is 0 throughout, as on the robot before a gripper.
+#   - robot0_ext_wrench is the sim's flange wrench rotated into the base frame, force then torque, as the Franka's.
+# Observations deliberately exclude the wrist's own state: a policy given the plate pose or the leg extensions copies
+# the current stiffness instead of choosing it (robosuite_wrist/scripts/arm_impedance/README.md).
+name: hsa_umi_sim_door_v2
+
+camera_obs_latency: 0.0
+robot_obs_latency: 0.0
+gripper_obs_latency: 0.0
+dataset_frequeny: 0
+obs_down_sample_steps: 1 # the export is at 10 Hz already
+
+low_dim_obs_horizon: 2
+img_obs_horizon: 2
+action_horizon: 8   # v2: half the chunk, so a stiffness switch is not committed 1.6 s ahead (pair with n_action_steps=4)
+switch_weight: 4.0  # v2: samples whose chunk contains the switch count 5x in the loss (UmiDataset.switch_weight)
+ignore_proprioception: False
+
+shape_meta: &shape_meta
+  # acceptable types: rgb, low_dim
+  obs:
+    camera0_rgb:
+      shape: [3, 224, 224]
+      horizon: ${task.img_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # int
+      type: rgb
+      ignore_by_policy: False
+    robot0_eef_pos:
+      shape: [3]
+      horizon: ${task.low_dim_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # float
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+    robot0_eef_rot_axis_angle:
+      raw_shape: [3]
+      shape: [6]
+      horizon: ${task.low_dim_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # float
+      type: low_dim
+      rotation_rep: rotation_6d
+      ignore_by_policy: ${task.ignore_proprioception}
+    robot0_gripper_width:
+      shape: [1]
+      horizon: ${task.low_dim_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # float
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+    # The sim's flange wrench in the base frame: force (fx fy fz, N) then torque (tx ty tz, N m), external part
+    # (weight of the wrist and tool removed), as the Franka's external wrench estimate is stored on the robot.
+    robot0_ext_wrench:
+      shape: [6]
+      horizon: ${task.low_dim_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # float
+      type: low_dim
+      ignore_by_policy: False
+
+    # pose with respect to episode start
+    robot0_eef_rot_axis_angle_wrt_start:
+      raw_shape: [3]
+      shape: [6]
+      horizon: ${task.low_dim_obs_horizon} # int
+      latency_steps: 0 # float
+      down_sample_steps: ${task.obs_down_sample_steps} # float
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+  action:
+    # tcp target: pos (3) + rotation (3 -> 6d) + wrist stiffness z (1)
+    shape: [10]
+    horizon: ${task.action_horizon}
+    latency_steps: 0 # float
+    down_sample_steps: ${task.obs_down_sample_steps} # int
+    rotation_rep: rotation_6d
+
+task_name: &task_name hsa_umi_sim_door_v2
+# Bind-mounted into the container by the run wrapper; override with task.dataset_path=... .
+dataset_path: /data/dataset.zarr.zip
+pose_repr: &pose_repr
+  obs_pose_repr: relative # abs or rel
+  action_pose_repr: relative # abs or rel or delta
+
+env_runner:
+  _target_: diffusion_policy.env_runner.real_pusht_image_runner.RealPushTImageRunner
+
+dataset:
+  _target_: diffusion_policy.dataset.umi_dataset.UmiDataset
+  shape_meta: *shape_meta
+  dataset_path: ${task.dataset_path}
+  cache_dir: null
+  pose_repr: *pose_repr
+  action_padding: False
+  temporally_independent_normalization: False
+  repeat_frame_prob: 0.0
+  max_duration: null
+  seed: 42
+  val_ratio: 0.05
+  switch_weight: ${task.switch_weight}
