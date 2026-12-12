@@ -1,3 +1,10 @@
+> **Fork notice:** this repository is a fork of [aravindramaswami2030/polyumi_diffusion_policy](https://github.com/aravindramaswami2030/polyumi_diffusion_policy).
+> It is the policy training and serving code for [HSA-UMI](https://github.com/amberhandal/HSA-UMI), which uses it as the
+> `external/polyumi_diffusion_policy` submodule. It adds `hsa_umi` task and workspace configs with the HSA wrist,
+> wrist-plate and scene-camera inputs, the end-effector external wrench as an observation, early stopping on
+> `val_loss`, extra weight for action chunks that contain a stiffness switch, and task configs for the simulated door.
+> The upstream README follows.
+
 # PolyUMI Diffusion Policy
 
 Diffusion policy forked from [UMI](https://umi-gripper.github.io/)'s visuomotor implementation, extended with contact-mic audio, a finger camera, and gripper-only action spaces.
